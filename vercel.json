@@ -1,0 +1,27 @@
+{
+  "buildCommand": "pnpm build",
+  "devCommand": "pnpm dev:metro",
+  "installCommand": "pnpm install --frozen-lockfile",
+  "framework": "expo",
+  "outputDirectory": "dist",
+  "env": {
+    "NODE_ENV": "production",
+    "DATABASE_URL": "@database_url",
+    "BUILT_IN_FORGE_API_URL": "@built_in_forge_api_url",
+    "BUILT_IN_FORGE_API_KEY": "@built_in_forge_api_key"
+  },
+  "regions": ["sfo1"],
+  "functions": {
+    "server/_core/index.ts": {
+      "runtime": "nodejs20.x",
+      "memory": 512,
+      "maxDuration": 180
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "/server/_core/index.ts"
+    }
+  ]
+}

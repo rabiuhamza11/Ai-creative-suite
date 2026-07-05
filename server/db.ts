@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
-import { InsertUser, users } from "../drizzle/schema";
+import { InsertUser, users, projects, InsertProject, Project, credits, subscriptions, InsertSubscription, transactions, InsertTransaction } from "../drizzle/schema";
 import { ENV } from "./_core/env";
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -89,4 +89,162 @@ export async function getUserByOpenId(openId: string) {
   return result.length > 0 ? result[0] : undefined;
 }
 
-// TODO: add feature queries here as your schema grows.
+// ============ Projects ============
+
+export async function createProject(data: InsertProject): Promise<number> {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  const result = await db.insert(projects).values(data);
+  return (result as any).insertId as number;
+}
+
+export async function getUserProjects(userId: number): Promise<Project[]> {
+  const db = await getDb();
+  if (!db) return [];
+  
+  return db.select().from(projects).where(eq(projects.userId, userId));
+}
+
+export async function getProjectById(projectId: number): Promise<Project | undefined> {
+  const db = await getDb();
+  if (!db) return undefined;
+  
+  const result = await db.select().from(projects).where(eq(projects.id, projectId)).limit(1);
+  return result.length > 0 ? result[0] : undefined;
+}
+
+export async function updateProject(projectId: number, data: Partial<InsertProject>): Promise<void> {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  await db.update(projects).set(data).where(eq(projects.id, projectId));
+}
+
+export async function deleteProject(projectId: number): Promise<void> {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  await db.delete(projects).where(eq(projects.id, projectId));
+}
+
+// ============ Credits ============
+
+export async function getOrCreateCredits(userId: number): Promise<any> {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  const existing = await db.select().from(credits).where(eq(credits.userId, userId)).limit(1);
+  
+  if (existing.length > 0) {
+    return existing[0];
+  }
+  
+  // Create new credits record with initial balance
+  await db.insert(credits).values({
+    userId,
+    balance: 10,
+    totalEarned: 10,
+    totalSpent: 0,
+  });
+  
+  const result = await db.select().from(credits).where(eq(credits.userId, userId)).limit(1);
+  return result[0];
+}
+
+export async function getUserCredits(userId: number): Promise<any> {
+  const db = await getDb();
+  if (!db) return null;
+  
+  const result = await db.select().from(credits).where(eq(credits.userId, userId)).limit(1);
+  return result.length > 0 ? result[0] : null;
+}
+
+export async function addCredits(userId: number, amount: number, reason: string): Promise<void> {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  const userCredits = await getOrCreateCredits(userId);
+  
+  await db.update(credits)
+    .set({
+      balance: (userCredits.balance || 0) + amount,
+      totalEarned: (userCredits.totalEarned || 0) + amount,
+    })
+    .where(eq(credits.userId, userId));
+  
+  await createTransaction({
+    userId,
+    type: "purchase",
+    amount,
+    description: reason,
+    status: "completed",
+  });
+}
+
+export async function deductCredits(userId: number, amount: number, reason: string): Promise<boolean> {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  const userCredits = await getUserCredits(userId);
+  if (!userCredits || userCredits.balance < amount) {
+    return false;
+  }
+  
+  await db.update(credits)
+    .set({
+      balance: userCredits.balance - amount,
+      totalSpent: (userCredits.totalSpent || 0) + amount,
+    })
+    .where(eq(credits.userId, userId));
+  
+  await createTransaction({
+    userId,
+    type: "generation",
+    amount: -amount,
+    description: reason,
+    status: "completed",
+  });
+  
+  return true;
+}
+
+// ============ Subscriptions ============
+
+export async function getUserSubscription(userId: number): Promise<any> {
+  const db = await getDb();
+  if (!db) return null;
+  
+  const result = await db.select().from(subscriptions).where(eq(subscriptions.userId, userId)).limit(1);
+  return result.length > 0 ? result[0] : null;
+}
+
+export async function createOrUpdateSubscription(data: InsertSubscription): Promise<void> {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  const existing = await getUserSubscription(data.userId);
+  
+  if (existing) {
+    await db.update(subscriptions).set(data).where(eq(subscriptions.userId, data.userId));
+  } else {
+    await db.insert(subscriptions).values(data);
+  }
+}
+
+// ============ Transactions ============
+
+export async function createTransaction(data: InsertTransaction): Promise<number> {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  const result = await db.insert(transactions).values(data);
+  return (result as any).insertId as number;
+}
+
+export async function getUserTransactions(userId: number, limit: number = 50): Promise<any[]> {
+  const db = await getDb();
+  if (!db) return [];
+  
+  return db.select().from(transactions).where(eq(transactions.userId, userId)).limit(limit);
+}
